@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>全台公車時刻表</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* 版面：左側查詢（縣市＋路線清單），右側結果（時刻表／站牌與到站）；手機改為上下堆疊。 */
+:root{
+  color-scheme:light;
+  --bg:#eef8ff; --panel:#ffffff; --ink:#12324a; --muted:#587086; --line:#cfe6f5;
+  --accent:#1388f0; --accent-ink:#ffffff; --plate:#ffd23f; --plate-ink:#3a2a00;
+  --ok:#14975a; --warn:#d97a00; --bad:#e5383b; --chip:#e1f1fd;
+  --sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--sans)}
+header{background:var(--accent);color:#fff;padding:12px max(16px,env(safe-area-inset-right,0px)) 12px max(16px,env(safe-area-inset-left,0px));display:flex;gap:12px;align-items:center}
+header h1{margin:0;font-size:20px;font-weight:700;letter-spacing:.04em}
+header .sub{font-size:13px;opacity:.9;flex:1;min-width:0}
+#gear{background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.55);color:#fff;border-radius:50%;width:40px;height:40px;padding:0;display:grid;place-items:center;flex:none}
+#gear:hover{background:rgba(255,255,255,.3)}
+#gear svg{width:22px;height:22px}
+dialog{border:1px solid var(--line);border-radius:10px;padding:18px;width:min(440px,calc(100vw - 32px));background:var(--panel);color:var(--ink)}
+dialog::backdrop{background:rgba(18,50,74,.45)}
+dialog h2{margin:0 0 4px;font-size:17px;letter-spacing:0;color:var(--ink);font-weight:700}
+.dlg-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+.wrap{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;padding:16px 20px;max-width:1280px;margin:0 auto}
+@media (max-width:860px){.wrap{grid-template-columns:minmax(0,1fr);padding:12px 16px}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px}
+.panel h2{margin:0 0 10px;font-size:13px;letter-spacing:.08em;color:var(--muted);font-weight:500}
+label{display:block;font-size:13px;color:var(--muted);margin:8px 0 4px}
+input,select,button{font:inherit;color:inherit}
+input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:4px;background:var(--bg)}
+input:focus-visible,select:focus-visible,button:focus-visible,.route:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel);padding:7px 12px;border-radius:4px}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:500}
+button:disabled{opacity:.5;cursor:default}
+details{margin-bottom:12px}
+summary{cursor:pointer;font-size:13px;color:var(--muted)}
+.note{font-size:12.5px;color:var(--muted);margin:6px 0 0}
+.stack{display:flex;flex-direction:column;gap:12px;min-width:0}
+#routes{max-height:52vh;overflow:auto;margin:10px 0 0;border-top:1px solid var(--line)}
+.route{display:flex;align-items:center;gap:10px;padding:8px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.route:hover,.route[aria-selected="true"]{background:var(--chip)}
+.plate{background:var(--plate);color:var(--plate-ink);font:500 14px var(--mono);padding:1px 8px;border-radius:3px;min-width:52px;text-align:center;white-space:nowrap}
+.route small{color:var(--muted);display:block;line-height:1.3}
+.route span.t{min-width:0;font-size:13.5px}
+.rtitle{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.rtitle .plate{font-size:22px;padding:2px 12px}
+.rtitle h2{margin:0;font-size:18px;color:var(--ink);letter-spacing:0;font-weight:700}
+.tabs{display:flex;gap:6px;margin:12px 0;flex-wrap:wrap}
+.tabs button[aria-pressed="true"],.days button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.days{display:flex;gap:4px;flex-wrap:wrap;margin:8px 0}
+.days button{padding:4px 10px;font-size:13px}
+.dir{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}
+.dir h3{margin:0 0 8px;font-size:15px}
+.times{display:flex;flex-wrap:wrap;gap:6px}
+.times button{font:500 14px var(--mono);padding:3px 8px;background:var(--chip);border-color:transparent}
+.times button[aria-pressed="true"]{background:var(--plate);color:var(--plate-ink)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-weight:500;color:var(--muted);font-size:12.5px}
+td.m,.m{font-family:var(--mono)}
+.eta{font-family:var(--mono);font-weight:500}
+.eta.soon{color:var(--bad)} .eta.ok{color:var(--ok)} .eta.off{color:var(--muted);font-family:var(--sans);font-weight:400}
+.status{padding:10px 12px;border-radius:4px;background:var(--chip);font-size:14px;margin:8px 0}
+.status.err{background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)}
+.empty{color:var(--muted);padding:40px 8px;text-align:center}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+</style>
+</head>
+<body>
+<header>
+  <h1>全台公車時刻表</h1>
+  <span class="sub">資料來源：交通部 TDX</span>
+  <button id="gear" aria-label="帳號設定" title="帳號設定">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+  </button>
+</header>
+<dialog id="settings" aria-labelledby="stitle">
+  <form method="dialog" id="sform">
+    <h2 id="stitle">帳號設定</h2>
+    <p class="note">一般使用不需要填寫。若站長沒有設定共用代理，請填入自己的 TDX 金鑰（到 tdx.transportdata.tw 免費註冊取得）。金鑰只會從你的瀏覽器送到 TDX。</p>
+    <label for="cid">Client ID</label>
+    <input id="cid" autocomplete="off" spellcheck="false">
+    <label for="csec">Client Secret</label>
+    <input id="csec" type="password" autocomplete="off" spellcheck="false">
+    <label for="proxy">API 位址（選填）</label>
+    <input id="proxy" placeholder="https://tdx.transportdata.tw/api/basic" spellcheck="false">
+    <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input id="remember" type="checkbox" style="width:auto"> 記住在這個瀏覽器</label>
+    <div class="dlg-actions">
+      <button type="button" id="sclear">清除</button>
+      <button type="submit" class="primary" id="sok">儲存</button>
+    </div>
+  </form>
+</dialog>
+<div class="wrap">
+  <aside class="stack">
+    <section class="panel">
+      <h2>找路線</h2>
+      <label for="city">縣市</label>
+      <select id="city"></select>
+      <label for="q">搜尋路線（號碼或站名）</label>
+      <input id="q" type="search" placeholder="例如 307、藍1、台北車站" autocomplete="off">
+      <div id="routes" role="listbox" aria-label="路線清單"></div>
+    </section>
+  </aside>
+  <main class="panel" id="result" aria-live="polite">
+    <div class="empty">選擇縣市與路線，即可查看時刻表、站牌與即時到站。</div>
+  </main>
+</div>
+<script>
+"use strict";
+/* 站長設定：部署 worker.js 後，把它的網址填在這裡，一般民眾就不用輸入任何金鑰。 */
+const SHARED_PROXY="";
+const API_DEFAULT="https://tdx.transportdata.tw/api/basic";
+const TOKEN_URL="https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token";
+const CITIES=[["Taipei","臺北市"],["NewTaipei","新北市"],["Taoyuan","桃園市"],["Taichung","臺中市"],["Tainan","臺南市"],["Kaohsiung","高雄市"],["Keelung","基隆市"],["Hsinchu","新竹市"],["HsinchuCounty","新竹縣"],["MiaoliCounty","苗栗縣"],["ChanghuaCounty","彰化縣"],["NantouCounty","南投縣"],["YunlinCounty","雲林縣"],["ChiayiCounty","嘉義縣"],["Chiayi","嘉義市"],["PingtungCounty","屏東縣"],["YilanCounty","宜蘭縣"],["HualienCounty","花蓮縣"],["TaitungCounty","臺東縣"],["KinmenCounty","金門縣"],["PenghuCounty","澎湖縣"],["LienchiangCounty","連江縣"],["InterCity","公路客運（跨縣市）"]];
+const DAYS=[["Sunday","日"],["Monday","一"],["Tuesday","二"],["Wednesday","三"],["Thursday","四"],["Friday","五"],["Saturday","六"]];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const S={token:null,exp:0,city:"Taipei",routes:{},route:null,day:DAYS[new Date().getDay()][0],tab:"time",data:null,trip:null,timer:null};
+
+/* ---------- 金鑰與請求 ---------- */
+function loadCred(){
+  try{const c=JSON.parse(localStorage.getItem("tdx-cred")||"null");
+    if(c){$("cid").value=c.id||"";$("csec").value=c.secret||"";$("proxy").value=c.proxy||"";$("remember").checked=true}}catch(e){}
+}
+function saveCred(){
+  try{
+    if($("remember").checked)localStorage.setItem("tdx-cred",JSON.stringify({id:$("cid").value.trim(),secret:$("csec").value,proxy:$("proxy").value.trim()}));
+    else localStorage.removeItem("tdx-cred");
+  }catch(e){}
+}
+async function getToken(){
+  const id=$("cid").value.trim(),secret=$("csec").value;
+  if(!id||!secret)return null;
+  if(S.token&&Date.now()<S.exp-30000)return S.token;
+  const r=await fetch(TOKEN_URL,{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},
+    body:new URLSearchParams({grant_type:"client_credentials",client_id:id,client_secret:secret})});
+  if(!r.ok)throw new Error("取得 TDX 授權失敗（"+r.status+"），請確認 Client ID 與 Secret。");
+  const j=await r.json();S.token=j.access_token;S.exp=Date.now()+j.expires_in*1000;return S.token;
+}
+async function api(path){
+  const base=($("proxy").value.trim()||SHARED_PROXY||API_DEFAULT).replace(/\/$/,"");
+  const headers={accept:"application/json"};
+  const t=await getToken();if(t)headers.authorization="Bearer "+t;
+  let r;
+  try{r=await fetch(base+path,{headers})}
+  catch(e){throw new Error("無法連線到 TDX，可能是瀏覽器的 CORS 限制或網路問題。可在連線設定填入自己的代理位址。")}
+  if(r.status===401)throw new Error("未授權（401）。請點右上角齒輪，填入有效的 Client ID 與 Secret。");
+  if(r.status===429)throw new Error("請求次數過多（429），請稍後再試或改用自己的金鑰。");
+  if(!r.ok)throw new Error("TDX 回應錯誤（"+r.status+"）。");
+  return r.json();
+}
+const nm=o=>o&&(o.Zh_tw||o.En)||"";
+const seg=(city,kind,name)=>"/v2/Bus/"+kind+"/"+(city==="InterCity"?"InterCity":"City/"+city)+"/"+encodeURIComponent(name)+"?$format=JSON";
+
+/* ---------- 路線清單 ---------- */
+async function loadRoutes(){
+  const c=S.city,box=$("routes");
+  if(!S.routes[c]){
+    box.innerHTML='<div class="empty">載入路線中…</div>';
+    try{
+      const p=c==="InterCity"?"/v2/Bus/Route/InterCity":"/v2/Bus/Route/City/"+c;
+      const list=await api(p+"?$select=RouteUID,RouteName,DepartureStopNameZh,DestinationStopNameZh&$format=JSON");
+      const seen=new Set();
+      S.routes[c]=list.filter(r=>{const k=r.RouteUID||nm(r.RouteName);if(seen.has(k))return false;seen.add(k);return true})
+        .sort((a,b)=>nm(a.RouteName).localeCompare(nm(b.RouteName),"zh-Hant",{numeric:true}));
+    }catch(e){box.innerHTML="";return showErr(e)}
+  }
+  renderRoutes();
+}
+function renderRoutes(){
+  const q=$("q").value.trim().toLowerCase(),box=$("routes");
+  const list=(S.routes[S.city]||[]).filter(r=>!q||(nm(r.RouteName)+(r.DepartureStopNameZh||"")+(r.DestinationStopNameZh||"")).toLowerCase().includes(q));
+  if(!list.length){box.innerHTML='<div class="empty">找不到符合的路線</div>';return}
+  box.innerHTML=list.slice(0,300).map(r=>{
+    const n=nm(r.RouteName);
+    return `<div class="route" role="option" tabindex="0" data-n="${esc(n)}" aria-selected="${S.route===n}">
+      <span class="plate">${esc(n)}</span>
+      <span class="t">${esc(r.DepartureStopNameZh||"")}${r.DestinationStopNameZh?" ⇄ "+esc(r.DestinationStopNameZh):""}</span></div>`}).join("")
+    +(list.length>300?`<div class="note" style="padding:8px">僅顯示前 300 筆，請縮小搜尋條件。</div>`:"");
+}
+
+/* ---------- 路線資料 ---------- */
+function showErr(e){
+  $("result").innerHTML=`<div class="status err">${esc(e.message||e)}</div>`;
+}
+async function openRoute(name){
+  S.route=name;S.trip=null;renderRoutes();clearInterval(S.timer);
+  $("result").innerHTML='<div class="empty">載入「'+esc(name)+'」…</div>';
+  try{
+    const [sched,stops]=await Promise.all([
+      api(seg(S.city,"Schedule",name)).catch(e=>{if(/404/.test(e.message))return[];throw e}),
+      api(seg(S.city,"StopOfRoute",name)).catch(e=>{if(/404/.test(e.message))return[];throw e})]);
+    S.data={sched,stops,eta:[]};
+    renderResult();
+    S.timer=setInterval(()=>{if(S.tab==="stop")refreshEta()},30000);
+  }catch(e){showErr(e)}
+}
+async function refreshEta(){
+  try{S.data.eta=await api(seg(S.city,"EstimatedTimeOfArrival",S.route));if(S.tab==="stop")renderBody()}
+  catch(e){const b=$("body");if(b)b.insertAdjacentHTML("afterbegin",`<div class="status err">${esc(e.message)}</div>`)}
+}
+
+/* ---------- 顯示 ---------- */
+const dirName=d=>d===0?"去程":d===1?"返程":"";
+const hm=t=>t?String(t).slice(0,5):"";
+function renderResult(){
+  const cityName=(CITIES.find(c=>c[0]===S.city)||[])[1]||"";
+  $("result").innerHTML=`
+    <div class="rtitle"><span class="plate">${esc(S.route)}</span><h2>${esc(cityName)}</h2></div>
+    <div class="tabs">
+      <button data-tab="time" aria-pressed="${S.tab==="time"}">時刻表</button>
+      <button data-tab="stop" aria-pressed="${S.tab==="stop"}">站牌與即時到站</button>
+      <button id="csv">下載 CSV</button>
+    </div><div id="body"></div>`;
+  renderBody();
+}
+function renderBody(){
+  const b=$("body");if(!b)return;
+  b.innerHTML=S.tab==="time"?timeHtml():stopHtml();
+}
+function runsOn(sd,day){return !sd||sd[day]===1||sd[day]===true}
+function timeHtml(){
+  const sched=S.data.sched;
+  const days=`<div class="days" role="group" aria-label="星期">${DAYS.map(d=>`<button data-day="${d[0]}" aria-pressed="${S.day===d[0]}">${d[1]}</button>`).join("")}</div>`;
+  if(!sched.length)return `<div class="status">TDX 沒有這條路線的班次時刻資料。部分路線只提供站牌與即時到站，請切換到「站牌與即時到站」。</div>`;
+  return days+sched.map((s,si)=>{
+    const head=esc(nm(s.SubRouteName)||nm(s.RouteName))+(dirName(s.Direction)?`（${dirName(s.Direction)}）`:"");
+    const freq=(s.Frequencys||[]).filter(f=>runsOn(f.ServiceDay,S.day));
+    const trips=(s.Timetables||[]).filter(t=>runsOn(t.ServiceDay,S.day))
+      .map((t,ti)=>({t,ti,time:hm((t.StopTimes&&t.StopTimes[0]&&(t.StopTimes[0].DepartureTime||t.StopTimes[0].ArrivalTime))||"")}))
+      .sort((a,b)=>a.time.localeCompare(b.time));
+    let h=`<section class="dir"><h3>${head}</h3>`;
+    if(freq.length)h+=`<div class="scroll"><table><thead><tr><th>時段</th><th>間隔</th></tr></thead><tbody>${freq.map(f=>
+      `<tr><td class="m">${hm(f.StartTime)} – ${hm(f.EndTime)}</td><td>每 ${f.MinHeadwayMins===f.MaxHeadwayMins?f.MinHeadwayMins:f.MinHeadwayMins+"–"+f.MaxHeadwayMins} 分鐘一班</td></tr>`).join("")}</tbody></table></div>`;
+    if(trips.length)h+=`<div class="times">${trips.map(x=>`<button data-trip="${si}:${x.ti}" aria-pressed="${S.trip===si+":"+x.ti}">${esc(x.time||"--:--")}</button>`).join("")}</div>`;
+    if(S.trip&&S.trip.startsWith(si+":")){
+      const t=(s.Timetables||[])[+S.trip.split(":")[1]];
+      if(t)h+=`<div class="scroll" style="margin-top:10px"><table><thead><tr><th>#</th><th>站名</th><th>到站</th><th>發車</th></tr></thead><tbody>${(t.StopTimes||[]).map(st=>
+        `<tr><td class="m">${st.StopSequence}</td><td>${esc(nm(st.StopName))}</td><td class="m">${hm(st.ArrivalTime)}</td><td class="m">${hm(st.DepartureTime)}</td></tr>`).join("")}</tbody></table></div>`;
+    }
+    if(!freq.length&&!trips.length)h+=`<p class="note">星期${DAYS.find(d=>d[0]===S.day)[1]}沒有班次。</p>`;
+    return h+"</section>";
+  }).join("");
+}
+function etaText(e){
+  if(!e)return `<span class="eta off">—</span>`;
+  const st=e.StopStatus;
+  if(st===1)return `<span class="eta off">尚未發車</span>`;
+  if(st===2)return `<span class="eta off">交管不停靠</span>`;
+  if(st===3)return `<span class="eta off">末班已過</span>`;
+  if(st===4)return `<span class="eta off">今日未營運</span>`;
+  const m=Math.floor((e.EstimateTime||0)/60);
+  if(m<=1)return `<span class="eta soon">進站中</span>`;
+  return `<span class="eta ${m<=5?"soon":"ok"}">${m} 分</span>`;
+}
+function stopHtml(){
+  const stops=S.data.stops;
+  if(!stops.length)return `<div class="status">TDX 沒有這條路線的站牌資料。</div>`;
+  const key=(uid,d)=>uid+"|"+d;
+  const etaMap=new Map();(S.data.eta||[]).forEach(e=>etaMap.set(key(e.StopUID,e.Direction),e));
+  const bar=`<div class="tools"><button id="eta" class="primary">${S.data.eta.length?"重新整理到站時間":"載入即時到站"}</button><span class="note" style="align-self:center">開啟此頁時每 30 秒自動更新</span></div>`;
+  return bar+stops.map(r=>`<section class="dir"><h3>${esc(nm(r.SubRouteName)||nm(r.RouteName))}${dirName(r.Direction)?`（${dirName(r.Direction)}）`:""}</h3>
+    <div class="scroll"><table><thead><tr><th>#</th><th>站名</th><th>預估</th></tr></thead><tbody>${(r.Stops||[]).map(s=>
+      `<tr><td class="m">${s.StopSequence}</td><td>${esc(nm(s.StopName))}</td><td>${S.data.eta.length?etaText(etaMap.get(key(s.StopUID,r.Direction))):""}</td></tr>`).join("")}</tbody></table></div></section>`).join("");
+}
+function exportCsv(){
+  const rows=[["路線","子路線","方向","班次","站序","站名","到站","發車","行駛星期"]];
+  (S.data.sched||[]).forEach(s=>(s.Timetables||[]).forEach(t=>{
+    const days=DAYS.filter(d=>runsOn(t.ServiceDay,d[0])).map(d=>d[1]).join("");
+    (t.StopTimes||[]).forEach(st=>rows.push([S.route,nm(s.SubRouteName),dirName(s.Direction),t.TripID||"",st.StopSequence,nm(st.StopName),hm(st.ArrivalTime),hm(st.DepartureTime),days]));
+  }));
+  (S.data.sched||[]).forEach(s=>(s.Frequencys||[]).forEach(f=>rows.push([S.route,nm(s.SubRouteName),dirName(s.Direction),"班距","","",hm(f.StartTime),hm(f.EndTime),f.MinHeadwayMins+"-"+f.MaxHeadwayMins+"分"])));
+  if(rows.length===1){alert("這條路線沒有可匯出的班次資料。");return}
+  const csv="﻿"+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",")).join("\r\n");
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
+  a.download=S.city+"-"+S.route+"-時刻表.csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+
+/* ---------- 事件 ---------- */
+$("city").innerHTML=CITIES.map(c=>`<option value="${c[0]}">${c[1]}</option>`).join("");
+$("city").addEventListener("change",e=>{S.city=e.target.value;S.route=null;clearInterval(S.timer);
+  $("result").innerHTML='<div class="empty">選擇路線，即可查看時刻表、站牌與即時到站。</div>';loadRoutes()});
+$("q").addEventListener("input",renderRoutes);
+$("gear").addEventListener("click",()=>$("settings").showModal());
+$("sform").addEventListener("submit",()=>{S.token=null;saveCred();S.routes={};loadRoutes()});
+$("sclear").addEventListener("click",()=>{["cid","csec","proxy"].forEach(id=>$(id).value="");$("remember").checked=false;S.token=null;saveCred()});
+$("routes").addEventListener("click",e=>{const r=e.target.closest(".route");if(r)openRoute(r.dataset.n)});
+$("routes").addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){const r=e.target.closest(".route");if(r){e.preventDefault();openRoute(r.dataset.n)}}});
+$("result").addEventListener("click",e=>{
+  const t=e.target.closest("button");if(!t)return;
+  if(t.dataset.tab){S.tab=t.dataset.tab;renderResult();if(S.tab==="stop"&&!S.data.eta.length)refreshEta()}
+  else if(t.dataset.day){S.day=t.dataset.day;S.trip=null;renderBody()}
+  else if(t.dataset.trip){S.trip=S.trip===t.dataset.trip?null:t.dataset.trip;renderBody()}
+  else if(t.id==="eta")refreshEta();
+  else if(t.id==="csv")exportCsv();
+});
+loadCred();
+loadRoutes();
+</script>
+</body>
+</html>
